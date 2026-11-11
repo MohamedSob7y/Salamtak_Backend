@@ -25,12 +25,14 @@ namespace Salamtak.Presentation.Controllers
         [HttpPost]
         [Authorize(Roles = Roles.Patient)]
         public async Task<IActionResult> BookAppointment(
-            [FromBody] BookAppointmentDto dto)
+            [FromBody] BookAppointmentDto dto,
+            CancellationToken cancellationToken)
         {
-            var patientUserId = GetCurrentUserId();
-
             var response = await _appointmentService
-                .BookAppointmentAsync(patientUserId, dto);
+                .BookAppointmentAsync(
+                    GetCurrentUserId(),
+                    dto,
+                    cancellationToken);
 
             return Ok(response);
         }
@@ -38,12 +40,14 @@ namespace Salamtak.Presentation.Controllers
         [HttpPut("cancel")]
         [Authorize(Roles = Roles.Patient + "," + Roles.Doctor)]
         public async Task<IActionResult> CancelAppointment(
-            [FromBody] CancelAppointmentDto dto)
+            [FromBody] CancelAppointmentDto dto,
+            CancellationToken cancellationToken)
         {
-            var currentUserId = GetCurrentUserId();
-
             var response = await _appointmentService
-                .CancelAppointmentAsync(currentUserId, dto);
+                .CancelAppointmentAsync(
+                    GetCurrentUserId(),
+                    dto,
+                    cancellationToken);
 
             return Ok(response);
         }
@@ -51,12 +55,14 @@ namespace Salamtak.Presentation.Controllers
         [HttpPut("complete")]
         [Authorize(Roles = Roles.Doctor)]
         public async Task<IActionResult> CompleteAppointment(
-            [FromBody] CompleteAppointmentDto dto)
+      [FromBody] CompleteAppointmentDto dto,
+      CancellationToken cancellationToken)
         {
-            var doctorUserId = GetCurrentUserId();
-
             var response = await _appointmentService
-                .CompleteAppointmentAsync(doctorUserId, dto);
+                .CompleteAppointmentAsync(
+                    GetCurrentUserId(),
+                    dto,
+                    cancellationToken);
 
             return Ok(response);
         }
@@ -64,12 +70,14 @@ namespace Salamtak.Presentation.Controllers
         [HttpGet("{appointmentId:guid}")]
         [Authorize(Roles = Roles.Patient + "," + Roles.Doctor)]
         public async Task<IActionResult> GetAppointmentById(
-            Guid appointmentId)
+            Guid appointmentId,
+            CancellationToken cancellationToken)
         {
-            var currentUserId = GetCurrentUserId();
-
             var response = await _appointmentService
-                .GetByIdAsync(currentUserId, appointmentId);
+                .GetByIdAsync(
+                    GetCurrentUserId(),
+                    appointmentId,
+                    cancellationToken);
 
             return Ok(response);
         }
@@ -77,14 +85,14 @@ namespace Salamtak.Presentation.Controllers
         [HttpGet("patient/me")]
         [Authorize(Roles = Roles.Patient)]
         public async Task<IActionResult> GetMyPatientAppointments(
-            [FromQuery] PaginationParameters pagination)
+            [FromQuery] PaginationParameters pagination,
+            CancellationToken cancellationToken)
         {
-            var patientUserId = GetCurrentUserId();
-
             var response = await _appointmentService
                 .GetPatientAppointmentsAsync(
-                    patientUserId,
-                    pagination);
+                    GetCurrentUserId(),
+                    pagination,
+                    cancellationToken);
 
             return Ok(response);
         }
@@ -92,14 +100,14 @@ namespace Salamtak.Presentation.Controllers
         [HttpGet("doctor/me")]
         [Authorize(Roles = Roles.Doctor)]
         public async Task<IActionResult> GetMyDoctorAppointments(
-            [FromQuery] PaginationParameters pagination)
+            [FromQuery] PaginationParameters pagination,
+            CancellationToken cancellationToken)
         {
-            var doctorUserId = GetCurrentUserId();
-
             var response = await _appointmentService
                 .GetDoctorAppointmentsAsync(
-                    doctorUserId,
-                    pagination);
+                    GetCurrentUserId(),
+                    pagination,
+                    cancellationToken);
 
             return Ok(response);
         }
@@ -107,14 +115,14 @@ namespace Salamtak.Presentation.Controllers
         [HttpPut("{appointmentId:guid}/confirm")]
         [Authorize(Roles = Roles.Doctor)]
         public async Task<IActionResult> ConfirmAppointment(
-            Guid appointmentId)
+            Guid appointmentId,
+            CancellationToken cancellationToken)
         {
-            var doctorUserId = GetCurrentUserId();
-
             var response = await _appointmentService
                 .ConfirmAppointmentAsync(
-                    doctorUserId,
-                    appointmentId);
+                    GetCurrentUserId(),
+                    appointmentId,
+                    cancellationToken);
 
             return Ok(response);
         }
@@ -124,11 +132,9 @@ namespace Salamtak.Presentation.Controllers
         public async Task<IActionResult> MarkAsNoShow(
             Guid appointmentId)
         {
-            var doctorUserId = GetCurrentUserId();
-
             var response = await _appointmentService
                 .MarkAsNoShowAsync(
-                    doctorUserId,
+                    GetCurrentUserId(),
                     appointmentId);
 
             return Ok(response);

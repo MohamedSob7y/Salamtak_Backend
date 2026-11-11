@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿
+using Microsoft.EntityFrameworkCore;
 using Salamtak.Domain.Interfaces.Repository;
 using Salamtak.Domain.Models.Common_Entity;
 using Salamtak.Domain.Specifications;
@@ -15,26 +16,35 @@ namespace Salamtak.Persistance.Implementation.Repository
         private readonly SalamtakDBContext _context;
         private readonly DbSet<TEntity> _dbSet;
 
-        public GenericRepository(SalamtakDBContext context)
+        public GenericRepository(
+            SalamtakDBContext context)
         {
             _context = context;
             _dbSet = context.Set<TEntity>();
         }
 
-        public async Task AddAsync(TEntity entity)
+        public async Task AddAsync(
+            TEntity entity,
+            CancellationToken cancellationToken = default)
         {
-            await _dbSet.AddAsync(entity);
+            await _dbSet.AddAsync(
+                entity,
+                cancellationToken);
         }
 
         public async Task AddRangeAsync(
-            IEnumerable<TEntity> entities)
+            IEnumerable<TEntity> entities,
+            CancellationToken cancellationToken = default)
         {
-            await _dbSet.AddRangeAsync(entities);
+            await _dbSet.AddRangeAsync(
+                entities,
+                cancellationToken);
         }
 
         public void Update(TEntity entity)
         {
             entity.UpdatedAt = DateTime.UtcNow;
+
             _dbSet.Update(entity);
         }
 
@@ -47,81 +57,110 @@ namespace Salamtak.Persistance.Implementation.Repository
         {
             entity.IsDeleted = true;
             entity.UpdatedAt = DateTime.UtcNow;
+
             _dbSet.Update(entity);
         }
 
-        public async Task<IReadOnlyList<TEntity>> GetAllAsync()
+        public async Task<IReadOnlyList<TEntity>> GetAllAsync(
+            CancellationToken cancellationToken = default)
         {
             return await _dbSet
-                .Where(e => !e.IsDeleted)
+                .Where(entity => !entity.IsDeleted)
                 .AsNoTracking()
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
         }
 
         public async Task<IReadOnlyList<TEntity>> GetAllAsync(
-            Expression<Func<TEntity, bool>>? condition)
+            Expression<Func<TEntity, bool>>? condition,
+            CancellationToken cancellationToken = default)
         {
             IQueryable<TEntity> query = _dbSet
-                .Where(e => !e.IsDeleted);
+                .Where(entity => !entity.IsDeleted);
 
             if (condition is not null)
+            {
                 query = query.Where(condition);
+            }
 
             return await query
                 .AsNoTracking()
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
         }
 
-        public async Task<TEntity?> GetByIdAsync(Guid id)
+        public async Task<TEntity?> GetByIdAsync(
+            Guid id,
+            CancellationToken cancellationToken = default)
         {
-            return await _dbSet.FirstOrDefaultAsync(
-                e => e.Id == id && !e.IsDeleted);
+            return await _dbSet
+                .FirstOrDefaultAsync(
+                    entity =>
+                        entity.Id == id &&
+                        !entity.IsDeleted,
+                    cancellationToken);
         }
 
         public async Task<TEntity?> FirstOrDefaultAsync(
-            Expression<Func<TEntity, bool>> condition)
+            Expression<Func<TEntity, bool>> condition,
+            CancellationToken cancellationToken = default)
         {
             return await _dbSet
-                .Where(e => !e.IsDeleted)
-                .FirstOrDefaultAsync(condition);
+                .Where(entity => !entity.IsDeleted)
+                .FirstOrDefaultAsync(
+                    condition,
+                    cancellationToken);
         }
 
-        public async Task<TEntity?> FirstOrDefaultIncludingDeletedAsync(
-            Expression<Func<TEntity, bool>> condition)
+        public async Task<TEntity?>
+            FirstOrDefaultIncludingDeletedAsync(
+                Expression<Func<TEntity, bool>> condition,
+                CancellationToken cancellationToken = default)
         {
-            return await _dbSet.FirstOrDefaultAsync(condition);
+            return await _dbSet
+                .FirstOrDefaultAsync(
+                    condition,
+                    cancellationToken);
         }
 
         public async Task<bool> AnyAsync(
-            Expression<Func<TEntity, bool>> condition)
+            Expression<Func<TEntity, bool>> condition,
+            CancellationToken cancellationToken = default)
         {
             return await _dbSet
-                .Where(e => !e.IsDeleted)
-                .AnyAsync(condition);
+                .Where(entity => !entity.IsDeleted)
+                .AnyAsync(
+                    condition,
+                    cancellationToken);
         }
 
-        public async Task<TEntity?> FirstOrDefaultWithIncludesAsync(
-            Expression<Func<TEntity, bool>> predicate,
-            params Expression<Func<TEntity, object>>[] includes)
+        public async Task<TEntity?>
+            FirstOrDefaultWithIncludesAsync(
+                Expression<Func<TEntity, bool>> predicate,
+                params Expression<Func<TEntity, object>>[] includes)
         {
             IQueryable<TEntity> query = _dbSet
-                .Where(e => !e.IsDeleted);
+                .Where(entity => !entity.IsDeleted);
 
             foreach (var include in includes)
+            {
                 query = query.Include(include);
+            }
 
-            return await query.FirstOrDefaultAsync(predicate);
+            return await query
+                .FirstOrDefaultAsync(predicate);
         }
 
-        public async Task<IReadOnlyList<TEntity>> GetAllWithIncludesAsync(
-            Expression<Func<TEntity, bool>> predicate,
-            params Expression<Func<TEntity, object>>[] includes)
+        public async Task<IReadOnlyList<TEntity>>
+            GetAllWithIncludesAsync(
+                Expression<Func<TEntity, bool>> predicate,
+                params Expression<Func<TEntity, object>>[] includes)
         {
             IQueryable<TEntity> query = _dbSet
-                .Where(e => !e.IsDeleted);
+                .Where(entity => !entity.IsDeleted);
 
             foreach (var include in includes)
+            {
                 query = query.Include(include);
+            }
 
             return await query
                 .Where(predicate)
@@ -129,37 +168,50 @@ namespace Salamtak.Persistance.Implementation.Repository
                 .ToListAsync();
         }
 
-        public async Task<IReadOnlyList<TEntity>> GetAllWithSpecAsync(
-            ISpecification<TEntity> specification)
+        public async Task<IReadOnlyList<TEntity>>
+            GetAllWithSpecAsync(
+                ISpecification<TEntity> specification,
+                CancellationToken cancellationToken = default)
         {
-            var query = SpecificationEvaluator<TEntity>.GetQuery(
-                _dbSet.AsQueryable(),
-                specification);
+            var query =
+                SpecificationEvaluator<TEntity>
+                    .GetQuery(
+                        _dbSet.AsQueryable(),
+                        specification);
 
             return await query
                 .AsNoTracking()
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
         }
 
-        public async Task<TEntity?> GetEntityWithSpecAsync(
-            ISpecification<TEntity> specification)
+        public async Task<TEntity?>
+            GetEntityWithSpecAsync(
+                ISpecification<TEntity> specification,
+                CancellationToken cancellationToken = default)
         {
-            var query = SpecificationEvaluator<TEntity>.GetQuery(
-                _dbSet.AsQueryable(),
-                specification);
+            var query =
+                SpecificationEvaluator<TEntity>
+                    .GetQuery(
+                        _dbSet.AsQueryable(),
+                        specification);
 
-            return await query.FirstOrDefaultAsync();
+            return await query
+                .FirstOrDefaultAsync(cancellationToken);
         }
 
         public async Task<int> CountAsync(
-            ISpecification<TEntity> specification)
+            ISpecification<TEntity> specification,
+            CancellationToken cancellationToken = default)
         {
-            var query = SpecificationEvaluator<TEntity>.GetQuery(
-                _dbSet.AsQueryable(),
-                specification,
-                applyPaging: false);
+            var query =
+                SpecificationEvaluator<TEntity>
+                    .GetQuery(
+                        _dbSet.AsQueryable(),
+                        specification,
+                        applyPaging: false);
 
-            return await query.CountAsync();
+            return await query
+                .CountAsync(cancellationToken);
         }
     }
 }

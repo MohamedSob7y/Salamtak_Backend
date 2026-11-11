@@ -9,7 +9,8 @@ namespace Salamtak.services.Abstractions.Interfaces_Services
     {
         Task<ApiResponse> ConfirmAppointmentAsync(
             Guid doctorUserId,
-            Guid appointmentId);
+            Guid appointmentId,
+            CancellationToken cancellationToken = default);
 
         Task<ApiResponse> MarkAsNoShowAsync(
             Guid doctorUserId,
@@ -17,29 +18,32 @@ namespace Salamtak.services.Abstractions.Interfaces_Services
 
         Task<ApiResponse<AppointmentDto>> BookAppointmentAsync(
             Guid patientUserId,
-            BookAppointmentDto dto);
+            BookAppointmentDto dto,
+            CancellationToken cancellationToken = default);
 
         Task<ApiResponse> CancelAppointmentAsync(
             Guid currentUserId,
-            CancelAppointmentDto dto);
+            CancelAppointmentDto dto,
+            CancellationToken cancellationToken = default);
 
-        Task<ApiResponse> CompleteAppointmentAsync(
-            Guid doctorUserId,
-            CompleteAppointmentDto dto);
+        Task<ApiResponse> CompleteAppointmentAsync(Guid doctorUserId,CompleteAppointmentDto dto,CancellationToken cancellationToken = default);
 
         Task<ApiResponse<AppointmentDetailsDto>> GetByIdAsync(
             Guid currentUserId,
-            Guid appointmentId);
+            Guid appointmentId,
+            CancellationToken cancellationToken = default);
 
         Task<ApiResponse<PaginatedResult<PatientAppointmentDto>>>
             GetPatientAppointmentsAsync(
                 Guid patientUserId,
-                PaginationParameters pagination);
+                PaginationParameters pagination,
+                CancellationToken cancellationToken = default);
 
         Task<ApiResponse<PaginatedResult<DoctorAppointmentDto>>>
             GetDoctorAppointmentsAsync(
                 Guid doctorUserId,
-                PaginationParameters pagination);
+                PaginationParameters pagination,
+                CancellationToken cancellationToken = default);
 
         Task<int> CancelExpiredPendingAppointmentsAsync();
     }

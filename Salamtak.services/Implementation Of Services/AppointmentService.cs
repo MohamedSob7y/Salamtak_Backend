@@ -107,10 +107,12 @@ namespace Salamtak.services.Implementation_Of_Services
 
             return cancelledCount;
         }
-        public async Task<ApiResponse<AppointmentDto>>BookAppointmentAsync(Guid patientUserId,BookAppointmentDto dto)
+        public async Task<ApiResponse<AppointmentDto>> BookAppointmentAsync(Guid patientUserId,BookAppointmentDto dto,CancellationToken cancellationToken = default)
         {
             var validationResult =
-                await _bookValidator.ValidateAsync(dto);
+                await _bookValidator.ValidateAsync(
+                    dto,
+                    cancellationToken);
 
             if (!validationResult.IsValid)
             {
@@ -121,8 +123,9 @@ namespace Salamtak.services.Implementation_Of_Services
 
             var patient = await _unitOfWork
                 .Repository<Patient>()
-                .FirstOrDefaultAsync(patient =>
-                    patient.UserId == patientUserId);
+                .FirstOrDefaultAsync(
+                    patient => patient.UserId == patientUserId,
+                    cancellationToken);
 
             if (patient is null)
             {
@@ -132,7 +135,9 @@ namespace Salamtak.services.Implementation_Of_Services
 
             var doctor = await _unitOfWork
                 .Repository<Doctor>()
-                .GetByIdAsync(dto.DoctorId);
+                .GetByIdAsync(
+                    dto.DoctorId,
+                    cancellationToken);
 
             if (doctor is null)
             {
@@ -150,7 +155,9 @@ namespace Salamtak.services.Implementation_Of_Services
 
             var clinic = await _unitOfWork
                 .Repository<Clinic>()
-                .GetByIdAsync(dto.ClinicId);
+                .GetByIdAsync(
+                    dto.ClinicId,
+                    cancellationToken);
 
             if (clinic is null)
             {
@@ -160,9 +167,11 @@ namespace Salamtak.services.Implementation_Of_Services
 
             var doctorClinicExists = await _unitOfWork
                 .Repository<DoctorClinic>()
-                .AnyAsync(relation =>
-                    relation.DoctorId == doctor.Id &&
-                    relation.ClinicId == clinic.Id);
+                .AnyAsync(
+                    relation =>
+                        relation.DoctorId == doctor.Id &&
+                        relation.ClinicId == clinic.Id,
+                    cancellationToken);
 
             if (!doctorClinicExists)
             {
@@ -172,8 +181,10 @@ namespace Salamtak.services.Implementation_Of_Services
 
             var slot = await _unitOfWork
                 .Repository<AvailabilitySlot>()
-                .GetByIdAsync(dto.AvailabilitySlotId);
-            
+                .GetByIdAsync(
+                    dto.AvailabilitySlotId,
+                    cancellationToken);
+
             if (slot is null)
             {
                 throw new NotFoundException(
@@ -207,15 +218,14 @@ namespace Salamtak.services.Implementation_Of_Services
             var hasActiveAppointmentForSlot =
                 await _unitOfWork
                     .Repository<Appointment>()
-                    .AnyAsync(appointment =>
-                        appointment.AvailabilitySlotId ==
-                            slot.Id &&
-                        (
-                            appointment.Status ==
-                                AppointmentStatus.Pending ||
-                            appointment.Status ==
-                                AppointmentStatus.Confirmed
-                        ));
+                    .AnyAsync(
+                        appointment =>
+                            appointment.AvailabilitySlotId == slot.Id &&
+                            (
+                                appointment.Status == AppointmentStatus.Pending ||
+                                appointment.Status == AppointmentStatus.Confirmed
+                            ),
+                        cancellationToken);
 
             if (hasActiveAppointmentForSlot)
             {
@@ -223,31 +233,28 @@ namespace Salamtak.services.Implementation_Of_Services
                     "This slot already has an active appointment.");
             }
 
-            /*
-             * يمنع المريض من حجز موعدين متداخلين،
-             * سواء مع نفس الطبيب أو طبيب مختلف.
-             */
             var patientActiveAppointments =
                 await _unitOfWork
                     .Repository<Appointment>()
-                    .GetAllAsync(appointment =>
-                        appointment.PatientId == patient.Id &&
-                        (
-                            appointment.Status ==
-                                AppointmentStatus.Pending ||
-                            appointment.Status ==
-                                AppointmentStatus.Confirmed
-                        ));
+                    .GetAllAsync(
+                        appointment =>
+                            appointment.PatientId == patient.Id &&
+                            (
+                                appointment.Status == AppointmentStatus.Pending ||
+                                appointment.Status == AppointmentStatus.Confirmed
+                            ),
+                        cancellationToken);
 
-            foreach (var patientAppointment
-                     in patientActiveAppointments)
+            foreach (var patientAppointment in patientActiveAppointments)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 var existingPatientSlot =
                     await _unitOfWork
                         .Repository<AvailabilitySlot>()
                         .GetByIdAsync(
-                            patientAppointment
-                                .AvailabilitySlotId);
+                            patientAppointment.AvailabilitySlotId,
+                            cancellationToken);
 
                 if (existingPatientSlot is null)
                 {
@@ -255,23 +262,20 @@ namespace Salamtak.services.Implementation_Of_Services
                 }
 
                 var hasPatientTimeConflict =
-                    slot.StartTime <
-                        existingPatientSlot.EndTime &&
-                    slot.EndTime >
-                        existingPatientSlot.StartTime;
+                    slot.StartTime < existingPatientSlot.EndTime &&
+                    slot.EndTime > existingPatientSlot.StartTime;
 
                 if (hasPatientTimeConflict)
                 {
-                    throw new ConflictException(
+                    throw new BadRequestException(
                         "You already have another appointment during this time.");
                 }
             }
 
-            var bookingMethod =
-                string.Equals(
-                    dto.BookingMethod,
-                    "AI",
-                    StringComparison.OrdinalIgnoreCase)
+            var bookingMethod = string.Equals(
+                dto.BookingMethod,
+                "AI",
+                StringComparison.OrdinalIgnoreCase)
                     ? BookingMethod.AI
                     : BookingMethod.Direct;
 
@@ -281,20 +285,19 @@ namespace Salamtak.services.Implementation_Of_Services
                 DoctorId = doctor.Id,
                 ClinicId = clinic.Id,
                 AvailabilitySlotId = slot.Id,
-
-                /*
-                 * الحجز يبدأ Pending،
-                 * والطبيب هو الذي يؤكده.
-                 */
                 Status = AppointmentStatus.Pending,
-
                 BookingMethod = bookingMethod,
                 Reason = dto.Reason?.Trim()
             };
 
+            
+            cancellationToken.ThrowIfCancellationRequested();
+
             await _unitOfWork
                 .Repository<Appointment>()
-                .AddAsync(appointment);
+                .AddAsync(
+                    appointment,
+                    cancellationToken);
 
             slot.IsAvailable = false;
 
@@ -302,8 +305,11 @@ namespace Salamtak.services.Implementation_Of_Services
                 .Repository<AvailabilitySlot>()
                 .Update(slot);
 
-            await _unitOfWork.SaveChangesAsync();
+           
+            await _unitOfWork.SaveChangesAsync(
+                cancellationToken);
 
+           
             appointment.Patient = patient;
             appointment.Doctor = doctor;
             appointment.Clinic = clinic;
@@ -317,16 +323,14 @@ namespace Salamtak.services.Implementation_Of_Services
                 appointment.Id,
                 "booking");
 
-            var result =
-                _mapper.Map<AppointmentDto>(
-                    appointment);
+            var result = _mapper.Map<AppointmentDto>(
+                appointment);
 
             return ApiResponse<AppointmentDto>.Ok(
                 result,
                 "Appointment booked successfully and is awaiting doctor confirmation.");
         }
-
-        public async Task<ApiResponse>ConfirmAppointmentAsync(Guid doctorUserId,Guid appointmentId)
+        public async Task<ApiResponse> ConfirmAppointmentAsync(Guid doctorUserId,Guid appointmentId,CancellationToken cancellationToken = default)
         {
             if (appointmentId == Guid.Empty)
             {
@@ -336,8 +340,9 @@ namespace Salamtak.services.Implementation_Of_Services
 
             var doctor = await _unitOfWork
                 .Repository<Doctor>()
-                .FirstOrDefaultAsync(doctor =>
-                    doctor.UserId == doctorUserId);
+                .FirstOrDefaultAsync(
+                    doctor => doctor.UserId == doctorUserId,
+                    cancellationToken);
 
             if (doctor is null)
             {
@@ -347,7 +352,9 @@ namespace Salamtak.services.Implementation_Of_Services
 
             var appointment = await _unitOfWork
                 .Repository<Appointment>()
-                .GetByIdAsync(appointmentId);
+                .GetByIdAsync(
+                    appointmentId,
+                    cancellationToken);
 
             if (appointment is null)
             {
@@ -361,15 +368,13 @@ namespace Salamtak.services.Implementation_Of_Services
                     "You are not allowed to confirm this appointment.");
             }
 
-            if (appointment.Status ==
-                AppointmentStatus.Confirmed)
+            if (appointment.Status == AppointmentStatus.Confirmed)
             {
                 throw new ConflictException(
                     "Appointment is already confirmed.");
             }
 
-            if (appointment.Status !=
-                AppointmentStatus.Pending)
+            if (appointment.Status != AppointmentStatus.Pending)
             {
                 throw new ConflictException(
                     "Only pending appointments can be confirmed.");
@@ -378,7 +383,8 @@ namespace Salamtak.services.Implementation_Of_Services
             var slot = await _unitOfWork
                 .Repository<AvailabilitySlot>()
                 .GetByIdAsync(
-                    appointment.AvailabilitySlotId);
+                    appointment.AvailabilitySlotId,
+                    cancellationToken);
 
             if (slot is null)
             {
@@ -392,18 +398,19 @@ namespace Salamtak.services.Implementation_Of_Services
                     "An appointment that has already started cannot be confirmed.");
             }
 
-            appointment.Status =
-                AppointmentStatus.Confirmed;
+            cancellationToken.ThrowIfCancellationRequested();
+
+            appointment.Status = AppointmentStatus.Confirmed;
 
             _unitOfWork
                 .Repository<Appointment>()
                 .Update(appointment);
 
-            await _unitOfWork.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
 
+            // الإشعارات بعد نجاح الحفظ
             await TrySendNotificationsAsync(
-                () => SendConfirmedNotificationAsync(
-                    appointment),
+                () => SendConfirmedNotificationAsync(appointment),
                 appointment.Id,
                 "confirmation");
 
@@ -411,10 +418,10 @@ namespace Salamtak.services.Implementation_Of_Services
                 "Appointment confirmed successfully.");
         }
 
-        public async Task<ApiResponse>CancelAppointmentAsync(Guid currentUserId,CancelAppointmentDto dto)
+        public async Task<ApiResponse> CancelAppointmentAsync(Guid currentUserId,CancelAppointmentDto dto,CancellationToken cancellationToken = default)
         {
-            var validationResult =
-                await _cancelValidator.ValidateAsync(dto);
+            var validationResult = await _cancelValidator
+                .ValidateAsync(dto, cancellationToken);
 
             if (!validationResult.IsValid)
             {
@@ -425,7 +432,9 @@ namespace Salamtak.services.Implementation_Of_Services
 
             var appointment = await _unitOfWork
                 .Repository<Appointment>()
-                .GetByIdAsync(dto.AppointmentId);
+                .GetByIdAsync(
+                    dto.AppointmentId,
+                    cancellationToken);
 
             if (appointment is null)
             {
@@ -433,22 +442,19 @@ namespace Salamtak.services.Implementation_Of_Services
                     "Appointment not found.");
             }
 
-            if (appointment.Status ==
-                AppointmentStatus.Cancelled)
+            if (appointment.Status == AppointmentStatus.Cancelled)
             {
                 throw new ConflictException(
                     "Appointment is already cancelled.");
             }
 
-            if (appointment.Status ==
-                AppointmentStatus.Completed)
+            if (appointment.Status == AppointmentStatus.Completed)
             {
                 throw new ConflictException(
                     "Completed appointment cannot be cancelled.");
             }
 
-            if (appointment.Status ==
-                AppointmentStatus.NoShow)
+            if (appointment.Status == AppointmentStatus.NoShow)
             {
                 throw new ConflictException(
                     "No-show appointment cannot be cancelled.");
@@ -456,26 +462,25 @@ namespace Salamtak.services.Implementation_Of_Services
 
             var patient = await _unitOfWork
                 .Repository<Patient>()
-                .FirstOrDefaultAsync(item =>
-                    item.UserId == currentUserId);
+                .FirstOrDefaultAsync(
+                    p => p.UserId == currentUserId,
+                    cancellationToken);
 
             var doctor = await _unitOfWork
                 .Repository<Doctor>()
-                .FirstOrDefaultAsync(item =>
-                    item.UserId == currentUserId);
+                .FirstOrDefaultAsync(
+                    d => d.UserId == currentUserId,
+                    cancellationToken);
 
             var isPatientOwner =
                 patient is not null &&
-                appointment.PatientId ==
-                patient.Id;
+                appointment.PatientId == patient.Id;
 
             var isDoctorOwner =
                 doctor is not null &&
-                appointment.DoctorId ==
-                doctor.Id;
+                appointment.DoctorId == doctor.Id;
 
-            if (!isPatientOwner &&
-                !isDoctorOwner)
+            if (!isPatientOwner && !isDoctorOwner)
             {
                 throw new ForbiddenException(
                     "You are not allowed to cancel this appointment.");
@@ -484,7 +489,8 @@ namespace Salamtak.services.Implementation_Of_Services
             var slot = await _unitOfWork
                 .Repository<AvailabilitySlot>()
                 .GetByIdAsync(
-                    appointment.AvailabilitySlotId);
+                    appointment.AvailabilitySlotId,
+                    cancellationToken);
 
             if (slot is null)
             {
@@ -498,26 +504,20 @@ namespace Salamtak.services.Implementation_Of_Services
                     "A started or expired appointment cannot be cancelled.");
             }
 
-            if (slot.StartTime <=
-                DateTime.UtcNow.AddHours(24))
+            if (slot.StartTime <= DateTime.UtcNow.AddHours(24))
             {
                 throw new BadRequestException(
                     "Appointment can only be cancelled at least 24 hours in advance.");
             }
 
-            appointment.Status =
-                AppointmentStatus.Cancelled;
+            
+            cancellationToken.ThrowIfCancellationRequested();
 
-            appointment.CancelReason =
-                dto.CancelReason?.Trim();
+            appointment.Status = AppointmentStatus.Cancelled;
 
-            /*
-             * إذا المريض هو الذي ألغى:
-             * ترجع الـSlot متاحة.
-             *
-             * إذا الطبيب هو الذي ألغى:
-             * تظل غير متاحة، لأن الطبيب ألغى وقت العمل نفسه.
-             */
+            appointment.CancelReason = dto.CancelReason?.Trim();
+
+           
             slot.IsAvailable = isPatientOwner;
 
             _unitOfWork
@@ -528,8 +528,10 @@ namespace Salamtak.services.Implementation_Of_Services
                 .Repository<AvailabilitySlot>()
                 .Update(slot);
 
-            await _unitOfWork.SaveChangesAsync();
+            
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
 
+            
             await TrySendNotificationsAsync(
                 () => SendCancelledNotificationsAsync(
                     appointment,
@@ -541,13 +543,12 @@ namespace Salamtak.services.Implementation_Of_Services
                 "Appointment cancelled successfully.");
         }
 
-        public async Task<ApiResponse>
-            CompleteAppointmentAsync(
-                Guid doctorUserId,
-                CompleteAppointmentDto dto)
+        public async Task<ApiResponse> CompleteAppointmentAsync(Guid doctorUserId,CompleteAppointmentDto dto,CancellationToken cancellationToken = default)
         {
             var validationResult =
-                await _completeValidator.ValidateAsync(dto);
+                await _completeValidator.ValidateAsync(
+                    dto,
+                    cancellationToken);
 
             if (!validationResult.IsValid)
             {
@@ -558,8 +559,9 @@ namespace Salamtak.services.Implementation_Of_Services
 
             var doctor = await _unitOfWork
                 .Repository<Doctor>()
-                .FirstOrDefaultAsync(doctor =>
-                    doctor.UserId == doctorUserId);
+                .FirstOrDefaultAsync(
+                    doctor => doctor.UserId == doctorUserId,
+                    cancellationToken);
 
             if (doctor is null)
             {
@@ -569,7 +571,9 @@ namespace Salamtak.services.Implementation_Of_Services
 
             var appointment = await _unitOfWork
                 .Repository<Appointment>()
-                .GetByIdAsync(dto.AppointmentId);
+                .GetByIdAsync(
+                    dto.AppointmentId,
+                    cancellationToken);
 
             if (appointment is null)
             {
@@ -583,15 +587,8 @@ namespace Salamtak.services.Implementation_Of_Services
                     "You are not allowed to complete this appointment.");
             }
 
-            /*
-             * يمنع إكمال:
-             * Pending
-             * Cancelled
-             * Completed
-             * NoShow
-             */
-            if (appointment.Status !=
-                AppointmentStatus.Confirmed)
+           
+            if (appointment.Status != AppointmentStatus.Confirmed)
             {
                 throw new ConflictException(
                     "Only confirmed appointments can be completed.");
@@ -600,7 +597,8 @@ namespace Salamtak.services.Implementation_Of_Services
             var slot = await _unitOfWork
                 .Repository<AvailabilitySlot>()
                 .GetByIdAsync(
-                    appointment.AvailabilitySlotId);
+                    appointment.AvailabilitySlotId,
+                    cancellationToken);
 
             if (slot is null)
             {
@@ -608,8 +606,7 @@ namespace Salamtak.services.Implementation_Of_Services
                     "Related availability slot not found.");
             }
 
-            if (DateTime.UtcNow <
-                slot.StartTime)
+            if (DateTime.UtcNow < slot.StartTime)
             {
                 throw new BadRequestException(
                     "Appointment cannot be completed before its start time.");
@@ -617,9 +614,10 @@ namespace Salamtak.services.Implementation_Of_Services
 
             var medicalReport = await _unitOfWork
                 .Repository<MedicalReport>()
-                .FirstOrDefaultAsync(report =>
-                    report.PatientId ==
-                    appointment.PatientId);
+                .FirstOrDefaultAsync(
+                    report =>
+                        report.PatientId == appointment.PatientId,
+                    cancellationToken);
 
             if (medicalReport is null)
             {
@@ -627,12 +625,12 @@ namespace Salamtak.services.Implementation_Of_Services
                     "Patient medical report not found.");
             }
 
-            var medicalReportEntry =
-                await _unitOfWork
-                    .Repository<MedicalReportEntry>()
-                    .FirstOrDefaultAsync(entry =>
-                        entry.AppointmentId ==
-                        appointment.Id);
+            var medicalReportEntry = await _unitOfWork
+                .Repository<MedicalReportEntry>()
+                .FirstOrDefaultAsync(
+                    entry =>
+                        entry.AppointmentId == appointment.Id,
+                    cancellationToken);
 
             var notes =
                 string.IsNullOrWhiteSpace(dto.Notes)
@@ -641,58 +639,46 @@ namespace Salamtak.services.Implementation_Of_Services
 
             if (medicalReportEntry is null)
             {
-                medicalReportEntry =
-                    new MedicalReportEntry
-                    {
-                        MedicalReportId =
-                            medicalReport.Id,
-
-                        AppointmentId =
-                            appointment.Id,
-
-                        DoctorId =
-                            doctor.Id,
-
-                        Notes =
-                            notes
-                    };
+                medicalReportEntry = new MedicalReportEntry
+                {
+                    MedicalReportId = medicalReport.Id,
+                    AppointmentId = appointment.Id,
+                    DoctorId = doctor.Id,
+                    Notes = notes
+                };
 
                 await _unitOfWork
                     .Repository<MedicalReportEntry>()
-                    .AddAsync(medicalReportEntry);
+                    .AddAsync(
+                        medicalReportEntry,
+                        cancellationToken);
             }
             else
             {
-                if (medicalReportEntry.DoctorId !=
-                    doctor.Id)
+                if (medicalReportEntry.DoctorId != doctor.Id)
                 {
                     throw new ConflictException(
                         "The medical report entry belongs to another doctor.");
                 }
 
-                if (medicalReportEntry
-                        .MedicalReportId !=
-                    medicalReport.Id)
+                if (medicalReportEntry.MedicalReportId != medicalReport.Id)
                 {
                     throw new ConflictException(
                         "The medical report entry does not belong to the patient's medical report.");
                 }
 
-                medicalReportEntry.Notes =
-                    notes;
+                medicalReportEntry.Notes = notes;
 
                 _unitOfWork
                     .Repository<MedicalReportEntry>()
                     .Update(medicalReportEntry);
             }
 
-            appointment.Status =
-                AppointmentStatus.Completed;
+            cancellationToken.ThrowIfCancellationRequested();
 
-            /*
-             * الموعد تم استخدامه بالفعل،
-             * فلا تعود الـSlot متاحة.
-             */
+            appointment.Status = AppointmentStatus.Completed;
+
+           
             slot.IsAvailable = false;
 
             _unitOfWork
@@ -703,13 +689,9 @@ namespace Salamtak.services.Implementation_Of_Services
                 .Repository<AvailabilitySlot>()
                 .Update(slot);
 
-            /*
-             * يحفظ في عملية واحدة:
-             * Appointment Status
-             * Slot Status
-             * MedicalReportEntry
-             */
-            await _unitOfWork.SaveChangesAsync();
+           
+            await _unitOfWork.SaveChangesAsync(
+                cancellationToken);
 
             await TrySendNotificationsAsync(
                 () => SendCompletedNotificationAsync(
@@ -720,6 +702,7 @@ namespace Salamtak.services.Implementation_Of_Services
             return ApiResponse.Ok(
                 "Appointment completed successfully.");
         }
+
 
         public async Task<ApiResponse>MarkAsNoShowAsync(Guid doctorUserId,Guid appointmentId)
         {
@@ -817,11 +800,14 @@ namespace Salamtak.services.Implementation_Of_Services
                 "Appointment marked as no-show successfully.");
         }
 
-        public async Task<ApiResponse<AppointmentDetailsDto>>GetByIdAsync(Guid currentUserId,Guid appointmentId)
+
+        public async Task<ApiResponse<AppointmentDetailsDto>>GetByIdAsync(Guid currentUserId,Guid appointmentId,CancellationToken cancellationToken = default)
         {
             var appointment = await _unitOfWork
                 .Repository<Appointment>()
-                .GetByIdAsync(appointmentId);
+                .GetByIdAsync(
+                    appointmentId,
+                    cancellationToken);
 
             if (appointment is null)
             {
@@ -831,30 +817,27 @@ namespace Salamtak.services.Implementation_Of_Services
 
             await EnsureAppointmentAccessAsync(
                 currentUserId,
-                appointment);
+                appointment,
+                cancellationToken);
 
             await LoadAppointmentNavigationDataAsync(
+                appointment,
+                cancellationToken);
+
+            var result = _mapper.Map<AppointmentDetailsDto>(
                 appointment);
 
-            var result =
-                _mapper.Map<AppointmentDetailsDto>(
-                    appointment);
-
-            return ApiResponse<
-                AppointmentDetailsDto>.Ok(
-                    result);
+            return ApiResponse<AppointmentDetailsDto>.Ok(
+                result);
         }
 
-
-        public async Task<ApiResponse<PaginatedResult<PatientAppointmentDto>>>
-            GetPatientAppointmentsAsync(
-                Guid patientUserId,
-                PaginationParameters pagination)
+        public async Task<ApiResponse<PaginatedResult<PatientAppointmentDto>>>GetPatientAppointmentsAsync(Guid patientUserId,PaginationParameters pagination,CancellationToken cancellationToken = default)
         {
             var patient = await _unitOfWork
                 .Repository<Patient>()
-                .FirstOrDefaultAsync(p =>
-                    p.UserId == patientUserId);
+                .FirstOrDefaultAsync(
+                    p => p.UserId == patientUserId,
+                    cancellationToken);
 
             if (patient is null)
             {
@@ -862,60 +845,58 @@ namespace Salamtak.services.Implementation_Of_Services
                     "Patient profile not found.");
             }
 
-            var specification =
-                new PatientAppointmentsSpecification(
-                    patient.Id,
-                    pagination.PageNumber,
-                    pagination.PageSize);
+            var specification = new PatientAppointmentsSpecification(
+                patient.Id,
+                pagination.PageNumber,
+                pagination.PageSize);
 
             var countSpecification =
-                new PatientAppointmentsCountSpecification(
-                    patient.Id);
+                new PatientAppointmentsCountSpecification(patient.Id);
 
-            var appointmentRepository =
-                _unitOfWork.Repository<Appointment>();
+            var repository = _unitOfWork.Repository<Appointment>();
 
-            var appointments = await appointmentRepository
-                .GetAllWithSpecAsync(specification);
+            var appointments = await repository
+                .GetAllWithSpecAsync(
+                    specification,
+                    cancellationToken);
 
-            var totalCount = await appointmentRepository
-                .CountAsync(countSpecification);
+            var totalCount = await repository
+                .CountAsync(
+                    countSpecification,
+                    cancellationToken);
 
             var result = new List<PatientAppointmentDto>();
 
             foreach (var appointment in appointments)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 var doctor = appointment.Doctor;
 
-                var doctorUser =
-                    doctor is null
-                        ? null
-                        : await _unitOfWork
-                            .Repository<User>()
-                            .GetByIdAsync(doctor.UserId);
+                var doctorUser = doctor is null
+                    ? null
+                    : await _unitOfWork
+                        .Repository<User>()
+                        .GetByIdAsync(
+                            doctor.UserId,
+                            cancellationToken);
 
-                var specialty =
-                    doctor is null
-                        ? null
-                        : await _unitOfWork
-                            .Repository<Specialty>()
-                            .GetByIdAsync(doctor.SpecialtyId);
+                var specialty = doctor is null
+                    ? null
+                    : await _unitOfWork
+                        .Repository<Specialty>()
+                        .GetByIdAsync(
+                            doctor.SpecialtyId,
+                            cancellationToken);
 
                 var slot = appointment.AvailabilitySlot;
 
                 result.Add(new PatientAppointmentDto
                 {
                     AppointmentId = appointment.Id,
-
-                    DoctorName =
-                        doctorUser?.FullName ?? string.Empty,
-
-                    SpecialtyName =
-                        specialty?.Name ?? string.Empty,
-
-                    AppointmentDate =
-                        slot?.StartTime ?? appointment.CreatedAt,
-
+                    DoctorName = doctorUser?.FullName ?? string.Empty,
+                    SpecialtyName = specialty?.Name ?? string.Empty,
+                    AppointmentDate = slot?.StartTime ?? appointment.CreatedAt,
                     Status = appointment.Status.ToString()
                 });
             }
@@ -932,16 +913,13 @@ namespace Salamtak.services.Implementation_Of_Services
                     paginatedResult);
         }
 
-
-        public async Task<ApiResponse<PaginatedResult<DoctorAppointmentDto>>>
-     GetDoctorAppointmentsAsync(
-         Guid doctorUserId,
-         PaginationParameters pagination)
+        public async Task<ApiResponse<PaginatedResult<DoctorAppointmentDto>>>GetDoctorAppointmentsAsync(Guid doctorUserId,PaginationParameters pagination,CancellationToken cancellationToken = default)
         {
             var doctor = await _unitOfWork
                 .Repository<Doctor>()
-                .FirstOrDefaultAsync(d =>
-                    d.UserId == doctorUserId);
+                .FirstOrDefaultAsync(
+                    d => d.UserId == doctorUserId,
+                    cancellationToken);
 
             if (doctor is null)
             {
@@ -949,51 +927,50 @@ namespace Salamtak.services.Implementation_Of_Services
                     "Doctor profile not found.");
             }
 
-            var specification =
-                new DoctorAppointmentsSpecification(
-                    doctor.Id,
-                    pagination.PageNumber,
-                    pagination.PageSize);
+            var specification = new DoctorAppointmentsSpecification(
+                doctor.Id,
+                pagination.PageNumber,
+                pagination.PageSize);
 
             var countSpecification =
-                new DoctorAppointmentsCountSpecification(
-                    doctor.Id);
+                new DoctorAppointmentsCountSpecification(doctor.Id);
 
-            var repository =
-                _unitOfWork.Repository<Appointment>();
+            var repository = _unitOfWork.Repository<Appointment>();
 
-            var appointments =
-                await repository.GetAllWithSpecAsync(specification);
+            var appointments = await repository
+                .GetAllWithSpecAsync(
+                    specification,
+                    cancellationToken);
 
-            var totalCount =
-                await repository.CountAsync(countSpecification);
+            var totalCount = await repository
+                .CountAsync(
+                    countSpecification,
+                    cancellationToken);
 
             var result = new List<DoctorAppointmentDto>();
 
             foreach (var appointment in appointments)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 var patient = appointment.Patient;
 
                 var patientUser = patient is null
                     ? null
                     : await _unitOfWork
                         .Repository<User>()
-                        .GetByIdAsync(patient.UserId);
+                        .GetByIdAsync(
+                            patient.UserId,
+                            cancellationToken);
 
                 var slot = appointment.AvailabilitySlot;
 
                 result.Add(new DoctorAppointmentDto
                 {
                     AppointmentId = appointment.Id,
-
-                    PatientName =
-                        patientUser?.FullName ?? string.Empty,
-
-                    AppointmentDate =
-                        slot?.StartTime ?? appointment.CreatedAt,
-
+                    PatientName = patientUser?.FullName ?? string.Empty,
+                    AppointmentDate = slot?.StartTime ?? appointment.CreatedAt,
                     Status = appointment.Status.ToString(),
-
                     Reason = appointment.Reason ?? string.Empty
                 });
             }
@@ -1010,67 +987,68 @@ namespace Salamtak.services.Implementation_Of_Services
                     paginatedResult,
                     "Doctor appointments retrieved successfully.");
         }
-
-        private async Task EnsureAppointmentAccessAsync(Guid currentUserId,Appointment appointment)
+        private async Task EnsureAppointmentAccessAsync(Guid currentUserId,Appointment appointment,CancellationToken cancellationToken = default)
         {
             var patient = await _unitOfWork
                 .Repository<Patient>()
-                .FirstOrDefaultAsync(patient =>
-                    patient.UserId ==
-                    currentUserId);
+                .FirstOrDefaultAsync(
+                    p => p.UserId == currentUserId,
+                    cancellationToken);
 
             var doctor = await _unitOfWork
                 .Repository<Doctor>()
-                .FirstOrDefaultAsync(doctor =>
-                    doctor.UserId ==
-                    currentUserId);
+                .FirstOrDefaultAsync(
+                    d => d.UserId == currentUserId,
+                    cancellationToken);
 
             var canAccessAsPatient =
                 patient is not null &&
-                appointment.PatientId ==
-                patient.Id;
+                appointment.PatientId == patient.Id;
 
             var canAccessAsDoctor =
                 doctor is not null &&
-                appointment.DoctorId ==
-                doctor.Id;
+                appointment.DoctorId == doctor.Id;
 
-            if (!canAccessAsPatient &&
-                !canAccessAsDoctor)
+            if (!canAccessAsPatient && !canAccessAsDoctor)
             {
                 throw new ForbiddenException(
                     "You are not allowed to view this appointment.");
             }
         }
 
-        private async Task LoadAppointmentNavigationDataAsync(Appointment appointment)
+        private async Task LoadAppointmentNavigationDataAsync(Appointment appointment,CancellationToken cancellationToken = default)
         {
             var patient = await _unitOfWork
                 .Repository<Patient>()
                 .GetByIdAsync(
-                    appointment.PatientId);
+                    appointment.PatientId,
+                    cancellationToken);
 
             var doctor = await _unitOfWork
                 .Repository<Doctor>()
                 .GetByIdAsync(
-                    appointment.DoctorId);
+                    appointment.DoctorId,
+                    cancellationToken);
 
             var clinic = await _unitOfWork
                 .Repository<Clinic>()
                 .GetByIdAsync(
-                    appointment.ClinicId);
+                    appointment.ClinicId,
+                    cancellationToken);
 
             var slot = await _unitOfWork
                 .Repository<AvailabilitySlot>()
                 .GetByIdAsync(
-                    appointment.AvailabilitySlotId);
+                    appointment.AvailabilitySlotId,
+                    cancellationToken);
 
             if (patient is not null)
             {
                 var user = await _unitOfWork
                     .Repository<User>()
                     .GetByIdAsync(
-                        patient.UserId);
+                        patient.UserId,
+                        cancellationToken);
 
                 if (user is not null)
                 {
@@ -1085,12 +1063,14 @@ namespace Salamtak.services.Implementation_Of_Services
                 var user = await _unitOfWork
                     .Repository<User>()
                     .GetByIdAsync(
-                        doctor.UserId);
+                        doctor.UserId,
+                        cancellationToken);
 
                 var specialty = await _unitOfWork
                     .Repository<Specialty>()
                     .GetByIdAsync(
-                        doctor.SpecialtyId);
+                        doctor.SpecialtyId,
+                        cancellationToken);
 
                 if (user is not null)
                 {
@@ -1112,11 +1092,9 @@ namespace Salamtak.services.Implementation_Of_Services
 
             if (slot is not null)
             {
-                appointment.AvailabilitySlot =
-                    slot;
+                appointment.AvailabilitySlot = slot;
             }
         }
-
         private async Task SendBookedNotificationsAsync(Appointment appointment,Patient patient,Doctor doctor)
         {
             await _notificationService.CreateAsync(
