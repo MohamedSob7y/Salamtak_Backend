@@ -19,10 +19,14 @@ namespace Salamtak.Web.Api.Controllers
         }
         [HttpGet("search")]
         [Authorize(Roles = Roles.Patient)]
-        public async Task<IActionResult> SearchDoctors([FromQuery] DoctorSearchRequestDto dto)
+        public async Task<IActionResult> SearchDoctors(
+            [FromQuery] DoctorSearchRequestDto dto,
+            CancellationToken cancellationToken)
         {
             var response =
-                await _doctorService.SearchDoctorsAsync(dto);
+                await _doctorService.SearchDoctorsAsync(
+                    dto,
+                    cancellationToken);
 
             return Ok(response);
         }

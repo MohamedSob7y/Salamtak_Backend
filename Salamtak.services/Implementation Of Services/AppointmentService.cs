@@ -704,7 +704,7 @@ namespace Salamtak.services.Implementation_Of_Services
         }
 
 
-        public async Task<ApiResponse>MarkAsNoShowAsync(Guid doctorUserId,Guid appointmentId)
+        public async Task<ApiResponse>MarkAsNoShowAsync(Guid doctorUserId,Guid appointmentId,CancellationToken cancellationToken = default)
         {
             if (appointmentId == Guid.Empty)
             {
@@ -715,7 +715,8 @@ namespace Salamtak.services.Implementation_Of_Services
             var doctor = await _unitOfWork
                 .Repository<Doctor>()
                 .FirstOrDefaultAsync(doctor =>
-                    doctor.UserId == doctorUserId);
+                    doctor.UserId == doctorUserId,
+                    cancellationToken);
 
             if (doctor is null)
             {
@@ -725,7 +726,7 @@ namespace Salamtak.services.Implementation_Of_Services
 
             var appointment = await _unitOfWork
                 .Repository<Appointment>()
-                .GetByIdAsync(appointmentId);
+                .GetByIdAsync(appointmentId, cancellationToken);
 
             if (appointment is null)
             {
@@ -756,7 +757,8 @@ namespace Salamtak.services.Implementation_Of_Services
             var slot = await _unitOfWork
                 .Repository<AvailabilitySlot>()
                 .GetByIdAsync(
-                    appointment.AvailabilitySlotId);
+                    appointment.AvailabilitySlotId,
+                    cancellationToken);
 
             if (slot is null)
             {
@@ -764,16 +766,15 @@ namespace Salamtak.services.Implementation_Of_Services
                     "Related availability slot not found.");
             }
 
-            /*
-             * لا يمكن اعتبار المريض NoShow
-             * قبل انتهاء وقت الموعد.
-             */
+           
             if (slot.EndTime >
                 DateTime.UtcNow)
             {
                 throw new ConflictException(
                     "Appointment cannot be marked as no-show before its end time.");
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             appointment.Status =
                 AppointmentStatus.NoShow;
@@ -788,7 +789,7 @@ namespace Salamtak.services.Implementation_Of_Services
                 .Repository<AvailabilitySlot>()
                 .Update(slot);
 
-            await _unitOfWork.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             await TrySendNotificationsAsync(
                 () => SendNoShowNotificationAsync(
@@ -865,6 +866,46 @@ namespace Salamtak.services.Implementation_Of_Services
                     countSpecification,
                     cancellationToken);
 
+            var doctorUserIds = appointments
+                .Where(appointment =>
+                    appointment.Doctor is not null)
+                .Select(appointment =>
+                    appointment.Doctor.UserId)
+                .Distinct()
+                .ToList();
+
+            var specialtyIds = appointments
+                .Where(appointment =>
+                    appointment.Doctor is not null)
+                .Select(appointment =>
+                    appointment.Doctor.SpecialtyId)
+                .Distinct()
+                .ToList();
+
+            var doctorUsers = doctorUserIds.Count == 0
+                ? new List<User>()
+                : (await _unitOfWork
+                    .Repository<User>()
+                    .GetAllAsync(
+                        user => doctorUserIds.Contains(user.Id),
+                        cancellationToken))
+                    .ToList();
+
+            var specialties = specialtyIds.Count == 0
+                ? new List<Specialty>()
+                : (await _unitOfWork
+                    .Repository<Specialty>()
+                    .GetAllAsync(
+                        specialty => specialtyIds.Contains(specialty.Id),
+                        cancellationToken))
+                    .ToList();
+
+            var doctorUserById = doctorUsers
+                .ToDictionary(user => user.Id);
+
+            var specialtyById = specialties
+                .ToDictionary(specialty => specialty.Id);
+
             var result = new List<PatientAppointmentDto>();
 
             foreach (var appointment in appointments)
@@ -873,21 +914,19 @@ namespace Salamtak.services.Implementation_Of_Services
 
                 var doctor = appointment.Doctor;
 
-                var doctorUser = doctor is null
-                    ? null
-                    : await _unitOfWork
-                        .Repository<User>()
-                        .GetByIdAsync(
-                            doctor.UserId,
-                            cancellationToken);
+                var doctorUser = doctor is not null &&
+                    doctorUserById.TryGetValue(
+                        doctor.UserId,
+                        out var matchingDoctorUser)
+                            ? matchingDoctorUser
+                            : null;
 
-                var specialty = doctor is null
-                    ? null
-                    : await _unitOfWork
-                        .Repository<Specialty>()
-                        .GetByIdAsync(
-                            doctor.SpecialtyId,
-                            cancellationToken);
+                var specialty = doctor is not null &&
+                    specialtyById.TryGetValue(
+                        doctor.SpecialtyId,
+                        out var matchingSpecialty)
+                            ? matchingSpecialty
+                            : null;
 
                 var slot = appointment.AvailabilitySlot;
 
@@ -947,6 +986,26 @@ namespace Salamtak.services.Implementation_Of_Services
                     countSpecification,
                     cancellationToken);
 
+            var patientUserIds = appointments
+                .Where(appointment =>
+                    appointment.Patient is not null)
+                .Select(appointment =>
+                    appointment.Patient.UserId)
+                .Distinct()
+                .ToList();
+
+            var patientUsers = patientUserIds.Count == 0
+                ? new List<User>()
+                : (await _unitOfWork
+                    .Repository<User>()
+                    .GetAllAsync(
+                        user => patientUserIds.Contains(user.Id),
+                        cancellationToken))
+                    .ToList();
+
+            var patientUserById = patientUsers
+                .ToDictionary(user => user.Id);
+
             var result = new List<DoctorAppointmentDto>();
 
             foreach (var appointment in appointments)
@@ -955,13 +1014,12 @@ namespace Salamtak.services.Implementation_Of_Services
 
                 var patient = appointment.Patient;
 
-                var patientUser = patient is null
-                    ? null
-                    : await _unitOfWork
-                        .Repository<User>()
-                        .GetByIdAsync(
-                            patient.UserId,
-                            cancellationToken);
+                var patientUser = patient is not null &&
+                    patientUserById.TryGetValue(
+                        patient.UserId,
+                        out var matchingPatientUser)
+                            ? matchingPatientUser
+                            : null;
 
                 var slot = appointment.AvailabilitySlot;
 

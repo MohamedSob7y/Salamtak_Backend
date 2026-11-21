@@ -1,4 +1,5 @@
 ﻿using FluentValidation;
+using Salamtak.Domain.Interfaces.Repository;
 using Salamtak.Domain.Interfaces.UnitOfWork;
 using Salamtak.Domain.Models;
 using Salamtak.Domain.Models.Enums;
@@ -15,6 +16,10 @@ namespace Salamtak.services.Implementation_Of_Services
         private readonly IUnitOfWork _unitOfWork;
 
         private readonly
+            IFeedbackRatingSummaryRepository
+            _feedbackRatingSummaryRepository;
+
+        private readonly
             IValidator<DoctorSearchRequestDto>
             _searchValidator;
 
@@ -24,12 +29,16 @@ namespace Salamtak.services.Implementation_Of_Services
 
         public DoctorService(
             IUnitOfWork unitOfWork,
+            IFeedbackRatingSummaryRepository
+                feedbackRatingSummaryRepository,
             IValidator<DoctorSearchRequestDto>
                 searchValidator,
             IValidator<UpdateDoctorProfileDto>
                 updateValidator)
         {
             _unitOfWork = unitOfWork;
+            _feedbackRatingSummaryRepository =
+                feedbackRatingSummaryRepository;
             _searchValidator = searchValidator;
             _updateValidator = updateValidator;
         }
@@ -40,11 +49,14 @@ namespace Salamtak.services.Implementation_Of_Services
         public async Task<
             ApiResponse<PagedResult<DoctorCardDto>>>
             SearchDoctorsAsync(
-                DoctorSearchRequestDto dto)
+                DoctorSearchRequestDto dto,
+                CancellationToken cancellationToken = default)
         {
             var validationResult =
                 await _searchValidator
-                    .ValidateAsync(dto);
+                    .ValidateAsync(
+                        dto,
+                        cancellationToken);
 
             if (!validationResult.IsValid)
             {
@@ -64,7 +76,8 @@ namespace Salamtak.services.Implementation_Of_Services
                         !dto.SpecialtyId.HasValue ||
                         doctor.SpecialtyId ==
                             dto.SpecialtyId.Value
-                    ));
+                    ),
+                    cancellationToken);
 
             var doctorList =
                 doctors.ToList();
@@ -91,13 +104,15 @@ namespace Salamtak.services.Implementation_Of_Services
             var users = await _unitOfWork
                 .Repository<User>()
                 .GetAllAsync(user =>
-                    userIds.Contains(user.Id));
+                    userIds.Contains(user.Id),
+                    cancellationToken);
 
             var specialties = await _unitOfWork
                 .Repository<Specialty>()
                 .GetAllAsync(specialty =>
                     specialtyIds.Contains(
-                        specialty.Id));
+                        specialty.Id),
+                    cancellationToken);
 
             /*
              * العلاقة الجديدة:
@@ -113,10 +128,15 @@ namespace Salamtak.services.Implementation_Of_Services
                     .Repository<DoctorClinic>()
                     .GetAllAsync(relation =>
                         doctorIds.Contains(
-                            relation.DoctorId));
+                            relation.DoctorId),
+                        cancellationToken);
 
             var relationList =
                 doctorClinicRelations.ToList();
+
+            var doctorClinicLookup =
+                relationList.ToLookup(
+                    relation => relation.DoctorId);
 
             var clinicIds = relationList
                 .Select(relation =>
@@ -131,14 +151,15 @@ namespace Salamtak.services.Implementation_Of_Services
                         .Repository<Clinic>()
                         .GetAllAsync(clinic =>
                             clinicIds.Contains(
-                                clinic.Id)))
+                                clinic.Id),
+                            cancellationToken))
                         .ToList();
 
-            var feedbacks = await _unitOfWork
-                .Repository<Feedback>()
-                .GetAllAsync(feedback =>
-                    doctorIds.Contains(
-                        feedback.DoctorId));
+            var feedbackSummaries =
+                await _feedbackRatingSummaryRepository
+                    .GetActiveRatingSummariesAsync(
+                        doctorIds,
+                        cancellationToken);
 
             var userDictionary =
                 users.ToDictionary(
@@ -151,14 +172,6 @@ namespace Salamtak.services.Implementation_Of_Services
             var clinicDictionary =
                 clinics.ToDictionary(
                     clinic => clinic.Id);
-
-            var feedbackDictionary =
-                feedbacks
-                    .GroupBy(feedback =>
-                        feedback.DoctorId)
-                    .ToDictionary(
-                        group => group.Key,
-                        group => group.ToList());
 
             var searchResults =
                 new List<DoctorCardDto>();
@@ -173,18 +186,13 @@ namespace Salamtak.services.Implementation_Of_Services
                     doctor.SpecialtyId,
                     out var specialty);
 
-                feedbackDictionary.TryGetValue(
-                    doctor.Id,
-                    out var doctorFeedbacks);
-
-                doctorFeedbacks ??=
-                    new List<Feedback>();
+                var hasFeedbackSummary =
+                    feedbackSummaries.TryGetValue(
+                        doctor.Id,
+                        out var feedbackSummary);
 
                 var relatedClinicIds =
-                    relationList
-                        .Where(relation =>
-                            relation.DoctorId ==
-                                doctor.Id)
+                    doctorClinicLookup[doctor.Id]
                         .Select(relation =>
                             relation.ClinicId)
                         .Distinct()
@@ -279,11 +287,8 @@ namespace Salamtak.services.Implementation_Of_Services
                 }
 
                 var averageRating =
-                    doctorFeedbacks.Count > 0
-                        ? doctorFeedbacks.Average(
-                            feedback =>
-                                Convert.ToDouble(
-                                    feedback.Rating))
+                    hasFeedbackSummary
+                        ? feedbackSummary.AverageRating
                         : doctor.AverageRating;
 
                 searchResults.Add(
@@ -328,7 +333,9 @@ namespace Salamtak.services.Implementation_Of_Services
                                 2),
 
                         ReviewsCount =
-                            doctorFeedbacks.Count,
+                            hasFeedbackSummary
+                                ? feedbackSummary.ReviewsCount
+                                : 0,
 
                         ConsultationFee =
                             doctor.ConsultationFee ??

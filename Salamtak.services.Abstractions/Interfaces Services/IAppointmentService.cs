@@ -14,7 +14,8 @@ namespace Salamtak.services.Abstractions.Interfaces_Services
 
         Task<ApiResponse> MarkAsNoShowAsync(
             Guid doctorUserId,
-            Guid appointmentId);
+            Guid appointmentId,
+            CancellationToken cancellationToken = default);
 
         Task<ApiResponse<AppointmentDto>> BookAppointmentAsync(
             Guid patientUserId,

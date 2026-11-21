@@ -5,10 +5,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Salamtak.Domain.Contracts;
+using Salamtak.Domain.Interfaces.Repository;
 using Salamtak.Domain.Interfaces.UnitOfWork;
 using Salamtak.Persistance.Context;
 using Salamtak.Persistance.DataSeeding;
 using Salamtak.Persistance.Implementation.Unite_Of_Work;
+using Salamtak.Persistance.Implementation.Repository;
 using Salamtak.services;
 using Salamtak.services.Abstractions.Interfaces_Services;
 using Salamtak.services.BackgroundServices;
@@ -96,6 +98,9 @@ namespace Salamtak.Web.Api
                 });
 
             builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
+            builder.Services.AddScoped<
+                IFeedbackRatingSummaryRepository,
+                FeedbackRatingSummaryRepository>();
 
             builder.Services.AddTransient<
                 UserProfileImageUrlResolver>();

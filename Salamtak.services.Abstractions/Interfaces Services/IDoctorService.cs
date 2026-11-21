@@ -8,7 +8,8 @@ namespace Salamtak.services.Abstractions.Interfaces_Services
     {
         Task<ApiResponse<PagedResult<DoctorCardDto>>>
             SearchDoctorsAsync(
-                DoctorSearchRequestDto dto);
+                DoctorSearchRequestDto dto,
+                CancellationToken cancellationToken = default);
 
         Task<ApiResponse<DoctorDetailsDto>>
             GetDoctorDetailsAsync(

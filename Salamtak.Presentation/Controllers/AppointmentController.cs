@@ -130,12 +130,14 @@ namespace Salamtak.Presentation.Controllers
         [HttpPut("{appointmentId:guid}/no-show")]
         [Authorize(Roles = Roles.Doctor)]
         public async Task<IActionResult> MarkAsNoShow(
-            Guid appointmentId)
+            Guid appointmentId,
+            CancellationToken cancellationToken)
         {
             var response = await _appointmentService
                 .MarkAsNoShowAsync(
                     GetCurrentUserId(),
-                    appointmentId);
+                    appointmentId,
+                    cancellationToken);
 
             return Ok(response);
         }
