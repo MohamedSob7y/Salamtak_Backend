@@ -19,6 +19,9 @@ namespace Salamtak.services.Implementation_Of_Services
             IFeedbackRatingSummaryRepository
             _feedbackRatingSummaryRepository;
 
+        private readonly IUserNameReadRepository
+            _userNameReadRepository;
+
         private readonly
             IValidator<DoctorSearchRequestDto>
             _searchValidator;
@@ -31,6 +34,7 @@ namespace Salamtak.services.Implementation_Of_Services
             IUnitOfWork unitOfWork,
             IFeedbackRatingSummaryRepository
                 feedbackRatingSummaryRepository,
+            IUserNameReadRepository userNameReadRepository,
             IValidator<DoctorSearchRequestDto>
                 searchValidator,
             IValidator<UpdateDoctorProfileDto>
@@ -39,6 +43,8 @@ namespace Salamtak.services.Implementation_Of_Services
             _unitOfWork = unitOfWork;
             _feedbackRatingSummaryRepository =
                 feedbackRatingSummaryRepository;
+            _userNameReadRepository =
+                userNameReadRepository;
             _searchValidator = searchValidator;
             _updateValidator = updateValidator;
         }
@@ -101,10 +107,9 @@ namespace Salamtak.services.Implementation_Of_Services
                 .Distinct()
                 .ToList();
 
-            var users = await _unitOfWork
-                .Repository<User>()
-                .GetAllAsync(user =>
-                    userIds.Contains(user.Id),
+            var userNames = await _userNameReadRepository
+                .GetActiveUserNamesAsync(
+                    userIds,
                     cancellationToken);
 
             var specialties = await _unitOfWork
@@ -161,10 +166,6 @@ namespace Salamtak.services.Implementation_Of_Services
                         doctorIds,
                         cancellationToken);
 
-            var userDictionary =
-                users.ToDictionary(
-                    user => user.Id);
-
             var specialtyDictionary =
                 specialties.ToDictionary(
                     specialty => specialty.Id);
@@ -178,9 +179,9 @@ namespace Salamtak.services.Implementation_Of_Services
 
             foreach (var doctor in doctorList)
             {
-                userDictionary.TryGetValue(
+                userNames.TryGetValue(
                     doctor.UserId,
-                    out var user);
+                    out var fullName);
 
                 specialtyDictionary.TryGetValue(
                     doctor.SpecialtyId,
@@ -301,7 +302,7 @@ namespace Salamtak.services.Implementation_Of_Services
                             doctor.SpecialtyId,
 
                         FullName =
-                            user?.FullName ??
+                            fullName ??
                             string.Empty,
 
                         SpecialtyName =

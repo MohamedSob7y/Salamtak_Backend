@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Salamtak.services.Abstractions.Interfaces_Services;
 using Salamtak.Shared.DTOs.Auth;
 using System.Security.Claims;
@@ -19,6 +20,7 @@ namespace Salamtak.Web.Api.Controllers
 
         [HttpPost("login")]
         [AllowAnonymous]
+        [EnableRateLimiting("Login")]
         public async Task<IActionResult> Login([FromBody] LoginRequestDto dto)
         {
             var response = await _authService.LoginAsync(dto);
@@ -28,6 +30,7 @@ namespace Salamtak.Web.Api.Controllers
 
         [HttpPost("register-patient")]
         [AllowAnonymous]
+        [EnableRateLimiting("Registration")]
         public async Task<IActionResult> RegisterPatient([FromBody] RegisterPatientRequestDto dto)
         {
             var response = await _authService.RegisterPatientAsync(dto);
@@ -39,6 +42,7 @@ namespace Salamtak.Web.Api.Controllers
 
         [HttpPost("register-doctor")]
         [AllowAnonymous]
+        [EnableRateLimiting("Registration")]
         public async Task<IActionResult> RegisterDoctor([FromBody] RegisterDoctorRequestDto dto)
         {
             var response = await _authService.RegisterDoctorAsync(dto);

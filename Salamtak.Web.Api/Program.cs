@@ -101,6 +101,9 @@ namespace Salamtak.Web.Api
             builder.Services.AddScoped<
                 IFeedbackRatingSummaryRepository,
                 FeedbackRatingSummaryRepository>();
+            builder.Services.AddScoped<
+                IUserNameReadRepository,
+                UserNameReadRepository>();
 
             builder.Services.AddTransient<
                 UserProfileImageUrlResolver>();
@@ -167,6 +170,15 @@ namespace Salamtak.Web.Api
                             .Expire(
                                 TimeSpan.FromMinutes(2))
                             .Tag("doctor-feedbacks"));
+
+                options.AddPolicy(
+                    "SpecialtyList",
+                    policy =>
+                        policy
+                            .Cache()
+                            .Expire(
+                                TimeSpan.FromSeconds(120))
+                            .Tag("specialty-list"));
             });
 
             builder.Services.AddRateLimiter(options =>
@@ -204,6 +216,82 @@ namespace Salamtak.Web.Api
                                 },
                                 cancellationToken);
                     };
+
+                options.AddPolicy(
+                    "Login",
+                    httpContext =>
+                    {
+                        var clientIp =
+                            httpContext.Connection
+                                .RemoteIpAddress?
+                                .ToString()
+                            ?? "unknown";
+
+                        return RateLimitPartition
+                            .GetSlidingWindowLimiter(
+                                partitionKey:
+                                    $"login:{clientIp}",
+
+                                factory:
+                                    _ =>
+                                        new SlidingWindowRateLimiterOptions
+                                        {
+                                            PermitLimit = 10,
+
+                                            Window =
+                                                TimeSpan
+                                                    .FromMinutes(5),
+
+                                            SegmentsPerWindow = 5,
+
+                                            QueueLimit = 0,
+
+                                            QueueProcessingOrder =
+                                                QueueProcessingOrder
+                                                    .OldestFirst,
+
+                                            AutoReplenishment =
+                                                true
+                                        });
+                    });
+
+                options.AddPolicy(
+                    "Registration",
+                    httpContext =>
+                    {
+                        var clientIp =
+                            httpContext.Connection
+                                .RemoteIpAddress?
+                                .ToString()
+                            ?? "unknown";
+
+                        return RateLimitPartition
+                            .GetSlidingWindowLimiter(
+                                partitionKey:
+                                    $"registration:{clientIp}",
+
+                                factory:
+                                    _ =>
+                                        new SlidingWindowRateLimiterOptions
+                                        {
+                                            PermitLimit = 5,
+
+                                            Window =
+                                                TimeSpan
+                                                    .FromMinutes(10),
+
+                                            SegmentsPerWindow = 5,
+
+                                            QueueLimit = 0,
+
+                                            QueueProcessingOrder =
+                                                QueueProcessingOrder
+                                                    .OldestFirst,
+
+                                            AutoReplenishment =
+                                                true
+                                        });
+                    });
 
                 options.AddPolicy(
                     "PatientRead",

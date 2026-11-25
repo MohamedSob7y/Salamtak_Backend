@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 using Salamtak.services.Abstractions.Interfaces_Services;
 using Salamtak.Shared.Constants;
 using Salamtak.Shared.DTOs.Specialties;
@@ -16,16 +17,23 @@ namespace Salamtak.Presentation.Controllers
     [ApiController]
     public class SpecialtyController : BaseApiController
     {
+        private const string SpecialtyListCacheTag =
+            "specialty-list";
+
         private readonly ISpecialtyService _specialtyService;
+        private readonly IOutputCacheStore _outputCacheStore;
 
         public SpecialtyController(
-            ISpecialtyService specialtyService)
+            ISpecialtyService specialtyService,
+            IOutputCacheStore outputCacheStore)
         {
             _specialtyService = specialtyService;
+            _outputCacheStore = outputCacheStore;
         }
 
         [HttpGet]
         [AllowAnonymous]
+        [OutputCache(PolicyName = "SpecialtyList")]
         public async Task<IActionResult> GetAll()
         {
             var response =
@@ -54,6 +62,11 @@ namespace Salamtak.Presentation.Controllers
             var response =
                 await _specialtyService.CreateAsync(dto);
 
+            if (response.Success)
+            {
+                await EvictSpecialtyListCacheAsync();
+            }
+
             return Ok(response);
         }
 
@@ -68,6 +81,11 @@ namespace Salamtak.Presentation.Controllers
             var response =
                 await _specialtyService.UpdateAsync(dto);
 
+            if (response.Success)
+            {
+                await EvictSpecialtyListCacheAsync();
+            }
+
             return Ok(response);
         }
 
@@ -80,7 +98,19 @@ namespace Salamtak.Presentation.Controllers
                 await _specialtyService.DeleteAsync(
                     specialtyId);
 
+            if (response.Success)
+            {
+                await EvictSpecialtyListCacheAsync();
+            }
+
             return Ok(response);
+        }
+
+        private async Task EvictSpecialtyListCacheAsync()
+        {
+            await _outputCacheStore.EvictByTagAsync(
+                SpecialtyListCacheTag,
+                HttpContext.RequestAborted);
         }
     }
 }
