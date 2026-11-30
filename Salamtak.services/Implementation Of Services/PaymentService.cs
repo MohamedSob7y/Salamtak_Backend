@@ -11,6 +11,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace Salamtak.services.Implementation_Of_Services
@@ -19,15 +20,18 @@ namespace Salamtak.services.Implementation_Of_Services
     {
         private readonly IUnitOfWork _unitOfWork;
         private readonly IPaymobClient _paymobClient;
+        private readonly IPaymobWebhookHmacVerifier _webhookHmacVerifier;
         private readonly PaymobOptions _options;
 
         public PaymentService(
             IUnitOfWork unitOfWork,
             IPaymobClient paymobClient,
+            IPaymobWebhookHmacVerifier webhookHmacVerifier,
             IOptions<PaymobOptions> options)
         {
             _unitOfWork = unitOfWork;
             _paymobClient = paymobClient;
+            _webhookHmacVerifier = webhookHmacVerifier;
             _options = options.Value;
         }
 
@@ -179,9 +183,29 @@ namespace Salamtak.services.Implementation_Of_Services
 
         public async Task<ApiResponse>
             HandlePaymobWebhookAsync(
-                PaymobWebhookDto dto,
+                JsonElement payload,
                 string? hmac)
         {
+            if (!_webhookHmacVerifier.IsValid(payload, hmac))
+            {
+                throw new BadRequestException(
+                    "Invalid Paymob webhook signature or payload.");
+            }
+
+            PaymobWebhookDto dto;
+
+            try
+            {
+                dto = payload.Deserialize<PaymobWebhookDto>(
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web))
+                    ?? throw new JsonException();
+            }
+            catch (JsonException)
+            {
+                throw new BadRequestException(
+                    "Invalid Paymob webhook signature or payload.");
+            }
+
             var paymobOrderId = dto.Obj.Order.Id.ToString();
 
             var payment = await _unitOfWork
@@ -192,6 +216,34 @@ namespace Salamtak.services.Implementation_Of_Services
 
             if (payment is null)
                 throw new NotFoundException("Payment transaction not found.");
+
+            if (!string.Equals(
+                    payment.PaymobOrderId,
+                    paymobOrderId,
+                    StringComparison.Ordinal) ||
+                !dto.Obj.Amount_Cents.HasValue ||
+                dto.Obj.Amount_Cents.Value != ToCents(payment.Amount) ||
+                string.IsNullOrWhiteSpace(dto.Obj.Currency) ||
+                !string.Equals(
+                    dto.Obj.Currency,
+                    payment.Currency,
+                    StringComparison.Ordinal) ||
+                !dto.Obj.Integration_Id.HasValue ||
+                dto.Obj.Integration_Id.Value != _options.IntegrationId)
+            {
+                throw new BadRequestException(
+                    "Paymob webhook transaction data does not match the payment.");
+            }
+
+            // A paid payment is terminal for webhook processing. In particular,
+            // delayed failure callbacks must not downgrade it, and duplicate
+            // successes must not rewrite PaidAt or trigger appointment updates.
+            if (payment.Status == PaymentStatus.Paid &&
+                !dto.Obj.Is_Refunded &&
+                !dto.Obj.Is_Voided)
+            {
+                return ApiResponse.Ok("Paymob webhook handled successfully.");
+            }
 
             payment.PaymobTransactionId = dto.Obj.Id.ToString();
 
@@ -210,7 +262,7 @@ namespace Salamtak.services.Implementation_Of_Services
 
                 if (appointment is not null &&
                     !appointment.IsDeleted &&
-                    appointment.Status != AppointmentStatus.Cancelled)
+                    appointment.Status == AppointmentStatus.Pending)
                 {
                     appointment.Status = AppointmentStatus.Confirmed;
 

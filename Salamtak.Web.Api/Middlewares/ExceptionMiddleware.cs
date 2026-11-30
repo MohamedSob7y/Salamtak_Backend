@@ -1,5 +1,6 @@
 ﻿using Salamtak.services.Exceptions;
 using Salamtak.Shared.Responses;
+using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Text.Json;
 
@@ -8,12 +9,12 @@ namespace Salamtak.Web.Api.Middlewares
     public class ExceptionMiddleware
     {
         private readonly RequestDelegate _next;
-        private readonly IWebHostEnvironment _environment;
+        private readonly ILogger<ExceptionMiddleware> _logger;
 
-        public ExceptionMiddleware(RequestDelegate next, IWebHostEnvironment environment)
+        public ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddleware> logger)
         {
             _next = next;
-            _environment = environment;
+            _logger = logger;
         }
 
         public async Task InvokeAsync(HttpContext context)
@@ -51,15 +52,18 @@ namespace Salamtak.Web.Api.Middlewares
             }
             catch (Exception ex)
             {
+                _logger.LogError(
+                    ex,
+                    "Unhandled exception for request {TraceIdentifier}.",
+                    context.TraceIdentifier);
+
                 context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
                 context.Response.ContentType = "application/json";
 
                 var response = new ErrorResponse
                 {
                     StatusCode = 500,
-                    Message = _environment.IsDevelopment()
-                        ? ex.Message
-                        : "An unexpected error occurred."
+                    Message = "An unexpected error occurred."
                 };
 
                 await context.Response.WriteAsync(JsonSerializer.Serialize(response));

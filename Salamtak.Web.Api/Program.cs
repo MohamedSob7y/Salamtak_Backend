@@ -382,6 +382,50 @@ namespace Salamtak.Web.Api
                     });
 
                 options.AddPolicy(
+                    "PaymentStart",
+                    httpContext =>
+                    {
+                        var userId =
+                            httpContext.User
+                                .FindFirstValue(
+                                    ClaimTypes
+                                        .NameIdentifier)
+                            ?? httpContext.User
+                                .FindFirstValue("sub")
+                            ?? httpContext.User
+                                .FindFirstValue("userId")
+                            ?? httpContext.Connection
+                                .RemoteIpAddress?
+                                .ToString()
+                            ?? "unknown";
+
+                        return RateLimitPartition
+                            .GetFixedWindowLimiter(
+                                partitionKey:
+                                    $"payment-start:{userId}",
+
+                                factory:
+                                    _ =>
+                                        new FixedWindowRateLimiterOptions
+                                        {
+                                            PermitLimit = 3,
+
+                                            Window =
+                                                TimeSpan
+                                                    .FromMinutes(5),
+
+                                            QueueLimit = 0,
+
+                                            QueueProcessingOrder =
+                                                QueueProcessingOrder
+                                                    .OldestFirst,
+
+                                            AutoReplenishment =
+                                                true
+                                        });
+                    });
+
+                options.AddPolicy(
                     "FeedbackWrite",
                     httpContext =>
                     {

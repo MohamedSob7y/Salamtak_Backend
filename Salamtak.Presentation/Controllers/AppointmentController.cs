@@ -1,6 +1,7 @@
 ﻿
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Salamtak.services.Abstractions.Interfaces_Services;
 using Salamtak.Shared.Constants;
 using Salamtak.Shared.DTOs.Appointments;
@@ -24,6 +25,7 @@ namespace Salamtak.Presentation.Controllers
 
         [HttpPost]
         [Authorize(Roles = Roles.Patient)]
+        [EnableRateLimiting("PatientWrite")]
         public async Task<IActionResult> BookAppointment(
             [FromBody] BookAppointmentDto dto,
             CancellationToken cancellationToken)

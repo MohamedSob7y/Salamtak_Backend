@@ -1,5 +1,6 @@
 ﻿using Salamtak.Shared.DTOs.Payments;
 using Salamtak.Shared.Responses;
+using System.Text.Json;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -22,7 +23,7 @@ namespace Salamtak.services.Abstractions.Interfaces_Services
 
         Task<ApiResponse>
             HandlePaymobWebhookAsync(
-                PaymobWebhookDto dto,
+                JsonElement payload,
                 string? hmac);
     }
 }

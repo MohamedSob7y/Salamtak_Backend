@@ -2,6 +2,7 @@
     using Microsoft.Extensions.DependencyInjection;
     using Salamtak.services.Abstractions.Interfaces_Services;
     using Salamtak.services.Implementation_Of_Services;
+    using Salamtak.services.Payments;
     using System;
     using System.Collections.Generic;
     using System.Linq;
@@ -36,6 +37,7 @@
                 services.AddScoped<IAiChatService, GeminiChatService>();
                 services.AddScoped<IMedicalReportAttachmentService,MedicalReportAttachmentService>();
                 services.AddScoped<IPaymentService, PaymentService>();
+                services.AddScoped<IPaymobWebhookHmacVerifier, PaymobWebhookHmacVerifier>();
                 return services;
             }
         }

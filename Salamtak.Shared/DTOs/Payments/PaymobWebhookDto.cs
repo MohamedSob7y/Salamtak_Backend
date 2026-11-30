@@ -26,7 +26,11 @@ namespace Salamtak.Shared.DTOs.Payments
 
         public bool Error_Occurred { get; set; }
 
-        public int Amount_Cents { get; set; }
+        public int? Amount_Cents { get; set; }
+
+        public string? Currency { get; set; }
+
+        public int? Integration_Id { get; set; }
 
         public PaymobOrderDto Order { get; set; } = new();
     }

@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Salamtak.Domain.Models;
 using Salamtak.services.Abstractions.Interfaces_Services;
 using Salamtak.Shared.DTOs.Payments;
@@ -10,6 +11,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace Salamtak.Presentation.Controllers
@@ -28,6 +30,7 @@ namespace Salamtak.Presentation.Controllers
 
         [HttpPost("appointments/start")]
         [Authorize(Roles = "Patient")]
+        [EnableRateLimiting("PaymentStart")]
         [ProducesResponseType(typeof(ApiResponse<PaymentStartResponseDto>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
@@ -72,12 +75,12 @@ namespace Salamtak.Presentation.Controllers
         [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
         public async Task<IActionResult> PaymobWebhook(
-            [FromBody] PaymobWebhookDto dto,
+            [FromBody] JsonElement payload,
             [FromQuery] string? hmac)
         {
             var response =
                 await _paymentService.HandlePaymobWebhookAsync(
-                    dto,
+                    payload,
                     hmac);
 
             return Ok(response);
